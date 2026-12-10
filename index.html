@@ -1,0 +1,492 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nghe lại cuộc gọi</title>
+<meta name="description" content="Công cụ cho đội Chăm sóc khách hàng: thả file ghi âm hoặc dán link, máy tự nghe và ghi lại lời thoại có mốc thời gian, sau đó tóm tắt cuộc gọi. Mọi xử lý chạy ngay trên trình duyệt, không gửi ghi âm đi đâu.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: công cụ làm việc, gọn, rõ, tiếng Việt bình dân
+   IDEA: một tờ "phiếu nghe lại cuộc gọi" của quầy CSKH: trái là biên bản lời thoại, phải là phiếu tóm tắt
+   PICTURE: chính công cụ — ô thả ghi âm lớn, thanh tiến độ, trình phát, hai phần ghi chú/tóm tắt
+   COLOUR and TYPE: nâu trà đậm + xanh lá trà + đỏ dấu mộc; Be Vietnam Pro
+   LAYOUT: dải đầu nâu, ô nhập, rồi 2 cột (xếp chồng trên điện thoại) */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#17110d);--ink:light-dark(#2a1c14,#f3ebe4);--mute:light-dark(#76665b,#b5a597);
+--line:light-dark(#e8dfd7,#3a2d24);--card:light-dark(#fbf9f7,#211812);--brown:#3a2618;--tea:light-dark(#4d7232,#8fbf6a);
+--teabg:light-dark(#eef4e8,#22301a);--red:light-dark(#c4361d,#ff7a5c);--hl:light-dark(#fff1c9,#4a3a12)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Be Vietnam Pro",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header{background:var(--brown);color:#f6ede4}
+header h1{font-size:clamp(28px,4vw,42px);line-height:1.05;margin:0 0 8px;font-weight:700;text-wrap:balance}
+header p{margin:0;color:#d9c6b5;max-width:70ch}
+.pill{display:inline-flex;gap:8px;align-items:center;margin-top:14px;background:#ffffff14;border:1px solid #ffffff2a;border-radius:99px;padding:6px 14px;font-size:14px}
+.pill svg{flex:none}
+.in{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px}
+.drop{border:2px dashed var(--line);border-radius:16px;padding:28px;text-align:center;background:var(--card);cursor:pointer;transition:border-color .15s,background .15s;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:190px}
+.drop:hover,.drop.on{border-color:var(--tea);background:var(--teabg)}
+.drop b{font-size:19px}.drop small{color:var(--mute)}
+.side{display:flex;flex-direction:column;gap:14px}
+label.t{font-weight:600;font-size:15px;display:block;margin-bottom:6px}
+input[type=url],input[type=search],select,textarea{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%;min-height:44px}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible,.drop:focus-visible,[contenteditable]:focus-visible{outline:3px solid var(--tea);outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1 1 150px}
+button{font:inherit;font-weight:600;min-height:44px;padding:0 18px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button:hover{border-color:var(--tea)}
+button.go{background:var(--tea);border-color:var(--tea);color:#fff}
+:root[data-theme=dark] button.go{color:#17110d}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) button.go{color:#17110d}}
+button:disabled{opacity:.5;cursor:not-allowed}
+button.sm{min-height:36px;padding:0 12px;font-size:14px;font-weight:500}
+.hint{font-size:14px;color:var(--mute);margin:4px 0 0}
+#prog{display:none;margin-top:18px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+#prog .bar{height:10px;background:var(--line);border-radius:99px;overflow:hidden;margin-top:8px}
+#prog .bar i{display:block;height:100%;width:0;background:var(--tea);transition:width .3s}
+#prog .msg{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:15px}
+.err{color:var(--red);font-weight:500}
+#player{display:none;position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:10px max(4vw,16px)}
+#player .wrap{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#player audio{flex:1 1 320px;height:40px}
+#player .nm{font-size:14px;color:var(--mute);max-width:30ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#player select{width:auto;min-height:40px}
+.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px;align-items:start}
+.panel{border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.ph{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 16px;border-bottom:1px solid var(--line);background:var(--card)}
+.ph h2{font-size:20px;margin:0;line-height:1.2}
+.ph h2 span{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--brown);color:#fff;font-size:15px;margin-right:8px;vertical-align:2px}
+.pb{padding:12px 16px 18px}
+.empty{color:var(--mute);padding:28px 8px;text-align:center}
+#lines{max-height:70vh;overflow:auto}
+.ln{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;padding:6px 4px;border-radius:8px}
+.ln.now{background:var(--hl)}
+.ln button{min-height:30px;width:4.2em;padding:0 6px;font-size:13px;font-variant-numeric:tabular-nums;font-weight:500;color:var(--tea);background:none;border-color:transparent}
+.ln button:hover{border-color:var(--line)}
+.ln .tx{padding:3px 0;white-space:pre-wrap}
+.sp{font-size:13px;font-weight:600;color:var(--mute);margin-right:6px}
+.sp.b{color:var(--red)}
+.find{margin-bottom:10px}
+mark{background:var(--hl);color:inherit;border-radius:3px}
+.card{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:14px;background:var(--card)}
+.card h3{margin:0 0 8px;font-size:16px}
+.tags{display:flex;flex-wrap:wrap;gap:6px}
+.tag{background:var(--teabg);color:var(--tea);border-radius:99px;padding:3px 12px;font-size:14px;font-weight:600}
+.tag.r{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}
+dl{margin:0;display:grid;grid-template-columns:9.5em minmax(0,1fr);gap:6px 10px;font-size:15px}
+dt{color:var(--mute)}dd{margin:0}
+.q{font-size:15px;margin:0;padding-left:18px}.q li{margin:4px 0}
+.q a{color:var(--tea);font-variant-numeric:tabular-nums;text-decoration:none;font-weight:600;margin-right:6px;cursor:pointer}
+textarea#ai{min-height:260px;line-height:1.5;resize:vertical}
+.small{font-size:13px;color:var(--mute)}
+footer{color:var(--mute);font-size:14px;border-top:1px solid var(--line)}
+footer ul{margin:6px 0 0;padding-left:20px}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--brown);color:#fff;padding:10px 18px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+.toast.on{opacity:1}
+@media(max-width:860px){.in,.two{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){dl{grid-template-columns:minmax(0,1fr)}dt{margin-top:6px}.drop{min-height:150px;padding:20px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <h1>Nghe lại cuộc gọi</h1>
+  <p>Thả file ghi âm hoặc dán link. Máy tự nghe, ghi lại lời thoại kèm mốc thời gian (Phần 1), rồi tóm tắt cuộc gọi (Phần 2).</p>
+  <div class="pill"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Ghi âm được xử lý ngay trên máy này, không gửi lên máy chủ nào</div>
+</div></header>
+
+<section class="band"><div class="wrap">
+  <div class="in">
+    <div class="drop" id="drop" tabindex="0" role="button" aria-label="Chọn file ghi âm">
+      <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" style="color:var(--tea)"><path d="M12 3v12"/><path d="m7 8 5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>
+      <b>Kéo file ghi âm thả vào đây</b>
+      <small>hoặc bấm để chọn file · mp3, wav, m4a, ogg, webm, mp4…</small>
+      <input type="file" id="file" accept="audio/*,video/*,.mp3,.wav,.m4a,.ogg,.webm,.mp4,.aac,.amr" hidden>
+    </div>
+    <div class="side">
+      <div>
+        <label class="t" for="url">Hoặc dán đường link ghi âm</label>
+        <div class="row"><input type="url" id="url" placeholder="https://…/ghi-am.mp3" style="flex:3 1 200px"><button id="openUrl" style="flex:0 0 auto">Mở link</button></div>
+        <p class="hint">Nếu link báo lỗi: mở link, tải file về máy rồi kéo vào ô bên trái.</p>
+      </div>
+      <div class="row">
+        <div><label class="t" for="level">Mức nghe</label>
+          <select id="level">
+            <option value="base">Nhanh · tải ~75 MB</option>
+            <option value="small" selected>Chuẩn · tải ~250–400 MB</option>
+            <option value="turbo">Kỹ nhất · tải ~550 MB</option>
+          </select></div>
+        <div><label class="t" for="lang">Ngôn ngữ</label>
+          <select id="lang"><option value="vietnamese" selected>Tiếng Việt</option><option value="english">Tiếng Anh</option><option value="">Tự nhận biết</option></select></div>
+      </div>
+      <button class="go" id="start" disabled>Bắt đầu nghe</button>
+    </div>
+  </div>
+  <div id="prog" aria-live="polite">
+    <div class="msg"><span id="pmsg">Đang chuẩn bị…</span><span id="ptime" class="small"></span></div>
+    <div class="bar"><i id="pbar"></i></div>
+    <div class="row" style="margin-top:10px"><span class="small" id="pnote" style="flex:1 1 300px">Lần đầu dùng máy sẽ tải bộ nghe về (chỉ tải 1 lần, lần sau dùng ngay).</span><button class="sm" id="stop" style="flex:0 0 auto">Dừng</button></div>
+  </div>
+</div></section>
+
+<div id="player"><div class="wrap">
+  <span class="nm" id="fname"></span>
+  <audio id="audio" controls></audio>
+  <label class="small" for="rate">Tốc độ</label>
+  <select id="rate"><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option></select>
+</div></div>
+
+<section class="band" style="padding-top:8px"><div class="wrap two">
+  <div class="panel">
+    <div class="ph"><h2><span>1</span>Ghi chú lời thoại</h2>
+      <div class="row" style="flex:0 1 auto"><button class="sm" id="cpT">Sao chép</button><button class="sm" id="dlT">Tải .txt</button></div></div>
+    <div class="pb">
+      <input type="search" id="find" class="find" placeholder="Tìm trong lời thoại (vd: tóc, trễ, hoàn tiền)…" aria-label="Tìm trong lời thoại" style="display:none">
+      <div id="lines"><div class="empty">Chưa có lời thoại. Chọn ghi âm ở trên rồi bấm “Bắt đầu nghe”.<br>Bấm vào mốc giờ để nghe lại đúng đoạn đó; bấm vào chữ để sửa chỗ máy nghe sai.</div></div>
+    </div>
+  </div>
+  <div class="panel">
+    <div class="ph"><h2><span>2</span>Tóm tắt cuộc gọi</h2>
+      <div class="row" style="flex:0 1 auto"><button class="sm" id="cpS">Sao chép</button></div></div>
+    <div class="pb">
+      <div id="quick"><div class="empty">Tóm tắt sẽ hiện ở đây khi nghe xong.</div></div>
+      <div class="card">
+        <h3>Tóm tắt bằng AI (chạy trên máy)</h3>
+        <p class="small" style="margin:0 0 10px">Viết thành phiếu: lý do gọi, đơn hàng, vấn đề, hướng xử lý, việc cần làm tiếp. Cần Chrome/Edge bản mới; lần đầu tải bộ AI ~1–2 GB.</p>
+        <div class="row">
+          <select id="llm" aria-label="Chọn bộ AI tóm tắt"><option value="Qwen2.5-1.5B-Instruct">Nhẹ (~1 GB)</option><option value="Qwen2.5-3B-Instruct" selected>Hay hơn (~2 GB)</option></select>
+          <button id="sumBtn" disabled style="flex:0 0 auto">Viết tóm tắt</button>
+        </div>
+        <p class="small" id="sumMsg" style="margin:8px 0"></p>
+        <textarea id="ai" placeholder="Bản tóm tắt AI sẽ hiện ở đây. Có thể sửa trực tiếp."></textarea>
+      </div>
+      <label class="small"><input type="checkbox" id="mask" checked> Che số điện thoại khi sao chép / tải về</label>
+    </div>
+  </div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+  <b>Mẹo dùng</b>
+  <ul>
+    <li>Ghi âm 2 kênh (tổng đài tách tiếng nhân viên và khách) sẽ được tự tách thành “Bên A / Bên B”.</li>
+    <li>Máy nghe có thể sai tên món, số điện thoại, mã đơn — luôn bấm mốc giờ nghe lại trước khi chốt thông tin.</li>
+    <li>Đóng trang là mọi lời thoại biến mất. Nhớ sao chép/tải về trước khi đóng.</li>
+  </ul>
+</div></footer>
+<div class="toast" id="toast"></div>
+
+<script type="text/plain" id="workerSrc">
+import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
+env.allowLocalModels = false;
+let asr = null, key = '', stopFlag = false;
+const SR = 16000;
+const BAD = [/subscribe/i,/ghiền mì gõ/i,/đăng ký kênh/i,/theo dõi và đăng ký/i,/cảm ơn các bạn đã (theo dõi|xem)/i,/hẹn gặp lại các bạn/i,/la la school/i,/like.{0,10}share/i,/^[\s.…,!?♪-]*$/];
+function rms(a){let s=0;for(let i=0;i<a.length;i+=4)s+=a[i]*a[i];return Math.sqrt(s/Math.max(1,a.length/4));}
+function cuts(a){const out=[0],F=SR/10;let st=0;while(a.length-st>30*SR){let best=st+28*SR,bv=1e9;for(let p=st+20*SR;p+F<=st+29.5*SR;p+=F){const v=rms(a.subarray(p,p+F));if(v<bv){bv=v;best=p+F/2;}}out.push(Math.round(best));st=Math.round(best);}out.push(a.length);return out;}
+function clean(t){t=t.replace(/\s+/g,' ').trim();if(BAD.some(r=>r.test(t)))return '';
+  // gộp câu bị lặp đi lặp lại (lỗi hay gặp của máy nghe)
+  t=t.replace(/(.{4,40}?)(?:\s*\1){2,}/g,'$1');
+  // sửa các từ riêng hay bị nghe sai
+  t=t.replace(/(?<!\p{L})(phê ?la|phela|phe ?la|fê ?la|phê lá)(?!\p{L})/giu,'Phê La').replace(/(?<!\p{L})đồng (chill|chiu|chiêu|chi)( hiệu)?(?!\p{L})/giu,'Đồng Chill').replace(/(?<!\p{L})o ?long(?!\p{L})/giu,'ô long');
+  return t;}
+self.onmessage = async (e) => {
+  const d = e.data;
+  if (d.type === 'stop') { stopFlag = true; return; }
+  if (d.type !== 'run') return;
+  stopFlag = false;
+  try {
+    const k = d.model + d.device + JSON.stringify(d.dtype);
+    if (key !== k) {
+      asr = null;
+      asr = await pipeline('automatic-speech-recognition', d.model, { device: d.device, dtype: d.dtype,
+        progress_callback: p => self.postMessage({ type: 'load', p }) });
+      key = k;
+    }
+    self.postMessage({ type: 'ready' });
+    const plan = d.tracks.map(t => ({ sp: t.sp, a: t.audio, c: cuts(t.audio) }));
+    const total = plan.reduce((s, t) => s + t.c.length - 1, 0); let done = 0;
+    for (const t of plan) {
+      for (let i = 0; i < t.c.length - 1; i++) {
+        if (stopFlag) { self.postMessage({ type: 'stopped' }); return; }
+        const seg = t.a.subarray(t.c[i], t.c[i + 1]), off = t.c[i] / SR;
+        if (seg.length > SR / 2 && rms(seg) > 0.004) {
+          const opt = { task: 'transcribe', return_timestamps: true };
+          if (d.lang) opt.language = d.lang;
+          const out = await asr(seg, opt);
+          const ch = out.chunks && out.chunks.length ? out.chunks : [{ timestamp: [0, seg.length / SR], text: out.text }];
+          const lines = [];
+          for (const c of ch) { const tx = clean(c.text || ''); if (tx) lines.push({ t: off + (c.timestamp[0] || 0), sp: t.sp, tx }); }
+          if (lines.length) self.postMessage({ type: 'lines', lines });
+        }
+        done++; self.postMessage({ type: 'prog', done, total });
+      }
+    }
+    self.postMessage({ type: 'done' });
+  } catch (err) { key = ''; self.postMessage({ type: 'error', msg: String(err && err.message || err), device: d.device }); }
+};
+</script>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const SR = 16000;
+let src = null, srcName = '', lines = [], worker = null, t0 = 0, fileUrl = '', dual = false, running = false;
+const files = {};
+
+function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(t._h);t._h=setTimeout(()=>t.classList.remove('on'),1800);}
+function fmt(s){s=Math.max(0,Math.floor(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0');}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function maskPhone(s){return s.replace(/(?:\+?84|0)(?:[\s.-]?\d){8,9}/g,m=>{const d=m.replace(/\D/g,'');return d.slice(0,3)+'xxxx'+d.slice(-3);});}
+function out(s){return $('mask').checked?maskPhone(s):s;}
+
+/* ---------- Chọn nguồn ghi âm ---------- */
+const drop=$('drop');
+drop.onclick=()=>$('file').click();
+drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('file').click();}};
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('on');};
+drop.ondragleave=()=>drop.classList.remove('on');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('on');const f=e.dataTransfer.files[0];if(f)setSource(f,f.name);};
+$('file').onchange=e=>{const f=e.target.files[0];if(f)setSource(f,f.name);e.target.value='';};
+
+function setSource(blob,name){
+  if(running){toast('Đang nghe file khác, bấm Dừng trước nhé');return;}
+  src=blob;srcName=name;
+  if(fileUrl)URL.revokeObjectURL(fileUrl);
+  fileUrl=URL.createObjectURL(blob);
+  $('audio').src=fileUrl;$('fname').textContent=name;$('fname').title=name;
+  $('player').style.display='block';
+  drop.querySelector('b').textContent='Đã chọn: '+name;
+  $('start').disabled=false;
+  toast('Đã nhận ghi âm. Bấm “Bắt đầu nghe”.');
+}
+function driveLink(u){const m=u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?id=)([\w-]{20,})/);return m?'https://drive.usercontent.google.com/download?id='+m[1]+'&export=download':u;}
+$('openUrl').onclick=async()=>{
+  const u=$('url').value.trim();
+  if(!/^https?:\/\//i.test(u)){toast('Link phải bắt đầu bằng http:// hoặc https://');return;}
+  $('openUrl').disabled=true;$('openUrl').textContent='Đang tải…';
+  try{
+    const r=await fetch(driveLink(u));
+    if(!r.ok)throw new Error('HTTP '+r.status);
+    const b=await r.blob();
+    if(b.size<1000||/text\/html/.test(b.type))throw new Error('không phải file ghi âm');
+    setSource(b,decodeURIComponent(u.split('/').pop().split('?')[0])||'ghi-am-tu-link');
+  }catch(e){showErr('Không tải được ghi âm từ link này (trang gốc chặn tải trực tiếp hoặc cần đăng nhập). Cách nhanh: mở link → tải file về máy → kéo vào ô “Kéo file ghi âm thả vào đây”.');}
+  $('openUrl').disabled=false;$('openUrl').textContent='Mở link';
+};
+$('url').onkeydown=e=>{if(e.key==='Enter')$('openUrl').click();};
+
+/* ---------- Giải mã âm thanh ---------- */
+async function decode(blob){
+  const Ctx=window.AudioContext||window.webkitAudioContext;
+  const ctx=new Ctx({sampleRate:SR});
+  try{
+    const ab=await ctx.decodeAudioData(await blob.arrayBuffer());
+    const n=ab.numberOfChannels,L=ab.getChannelData(0);
+    if(n<2)return{tracks:[{sp:'',audio:new Float32Array(L)}],dur:ab.duration};
+    const R=ab.getChannelData(1);
+    // Hai kênh khác hẳn nhau → mỗi kênh là 1 người nói
+    let sl=0,sr=0,slr=0;for(let i=0;i<L.length;i+=8){sl+=L[i]*L[i];sr+=R[i]*R[i];slr+=L[i]*R[i];}
+    const corr=slr/Math.sqrt(sl*sr+1e-12);
+    if(corr<0.5&&sl>1e-3&&sr>1e-3)return{tracks:[{sp:'A',audio:new Float32Array(L)},{sp:'B',audio:new Float32Array(R)}],dur:ab.duration};
+    const m=new Float32Array(L.length);for(let i=0;i<L.length;i++)m[i]=(L[i]+R[i])/2;
+    return{tracks:[{sp:'',audio:m}],dur:ab.duration};
+  }finally{ctx.close();}
+}
+
+/* ---------- Chọn cấu hình máy nghe ---------- */
+let gpuInfo=null;
+async function gpu(){
+  if(gpuInfo)return gpuInfo;
+  gpuInfo={ok:false,f16:false};
+  try{if(navigator.gpu){const a=await navigator.gpu.requestAdapter();if(a){gpuInfo={ok:true,f16:a.features.has('shader-f16')};}}}catch(e){}
+  return gpuInfo;
+}
+async function config(level,forceCpu){
+  const g=await gpu(),useGpu=g.ok&&!forceCpu;
+  if(level==='turbo'){
+    if(!useGpu)return null;
+    const q=g.f16?'q4f16':'q4';
+    return{model:'onnx-community/whisper-large-v3-turbo',device:'webgpu',dtype:{encoder_model:q,decoder_model_merged:q}};
+  }
+  const model='onnx-community/whisper-'+level;
+  if(useGpu)return{model,device:'webgpu',dtype:{encoder_model:g.f16?'fp16':'fp32',decoder_model_merged:'q4'}};
+  return{model,device:'wasm',dtype:'q8'};
+}
+
+/* ---------- Chạy nghe ---------- */
+function setProg(msg,frac){$('prog').style.display='block';$('pmsg').textContent=msg;if(frac!=null)$('pbar').style.width=Math.round(frac*100)+'%';}
+function showErr(m){$('prog').style.display='block';$('pmsg').innerHTML='<span class="err">'+esc(m)+'</span>';$('pbar').style.width='0';$('ptime').textContent='';}
+function getWorker(){
+  if(!worker){const b=new Blob([$('workerSrc').textContent],{type:'text/javascript'});worker=new Worker(URL.createObjectURL(b),{type:'module'});}
+  return worker;
+}
+$('start').onclick=()=>run(false);
+$('stop').onclick=()=>{if(worker&&running){worker.postMessage({type:'stop'});setProg('Đang dừng…');}};
+
+async function run(forceCpu){
+  if(!src||running)return;
+  running=true;$('start').disabled=true;$('sumBtn').disabled=true;$('stop').style.display='';
+  lines=[];renderLines();$('quick').innerHTML='<div class="empty">Đang nghe… tóm tắt sẽ hiện khi xong.</div>';$('ai').value='';
+  setProg('Đang đọc file ghi âm…',0);$('ptime').textContent='';
+  let dec;
+  try{dec=await decode(src);}catch(e){running=false;$('start').disabled=false;showErr('Không đọc được file này. Thử đổi sang mp3/wav (vd dùng trang đổi đuôi file) rồi thả lại.');return;}
+  dual=dec.tracks.length>1;
+  const level=$('level').value;
+  const cfg=await config(level,forceCpu);
+  if(!cfg){running=false;$('start').disabled=false;showErr('Máy này chưa chạy được mức “Kỹ nhất” (cần Chrome/Edge bản mới có tăng tốc đồ hoạ). Chọn mức “Chuẩn” rồi bấm lại.');return;}
+  $('pnote').textContent=(dual?'Phát hiện ghi âm 2 kênh → tách Bên A / Bên B. ':'')+'Lần đầu dùng máy sẽ tải bộ nghe về (chỉ tải 1 lần). '+(cfg.device==='webgpu'?'Đang dùng card đồ hoạ để nghe nhanh hơn.':'Máy không có tăng tốc đồ hoạ nên nghe hơi chậm, cứ để trang mở.');
+  for(const k in files)delete files[k];
+  t0=0;const w=getWorker();
+  w.onmessage=e=>{
+    const d=e.data;
+    if(d.type==='load'){const p=d.p;
+      if(p.status==='progress'&&p.total){files[p.file]={l:p.loaded,t:p.total};}
+      let l=0,t=0;for(const k in files){l+=files[k].l;t+=files[k].t;}
+      if(t)setProg('Đang tải bộ nghe: '+(l/1048576).toFixed(0)+' / '+(t/1048576).toFixed(0)+' MB',l/t);
+      else if(p.status==='initiate'||p.status==='download')setProg('Đang chuẩn bị bộ nghe…');
+    }
+    else if(d.type==='ready'){t0=performance.now();setProg('Đang nghe… 0%',0);}
+    else if(d.type==='lines'){lines.push(...d.lines);lines.sort((a,b)=>a.t-b.t);renderLines();}
+    else if(d.type==='prog'){const f=d.done/d.total,el=(performance.now()-t0)/1000;
+      setProg('Đang nghe… '+Math.round(f*100)+'%',f);
+      $('ptime').textContent=f>0.02&&f<1?'còn khoảng '+fmt(el/f*(1-f)):'';}
+    else if(d.type==='done'||d.type==='stopped'){finish(d.type==='stopped',dec.dur);}
+    else if(d.type==='error'){
+      if(d.device==='webgpu'&&level!=='turbo'){setProg('Card đồ hoạ không chạy được, chuyển sang cách thường…');running=false;run(true);return;}
+      running=false;$('start').disabled=false;
+      showErr('Có lỗi khi nghe: '+d.msg+'. Kiểm tra mạng (lần đầu cần tải bộ nghe) rồi bấm lại, hoặc chọn mức “Nhanh”.');
+    }
+  };
+  w.postMessage({type:'run',model:cfg.model,device:cfg.device,dtype:cfg.dtype,lang:$('lang').value,tracks:dec.tracks},dec.tracks.map(t=>t.audio.buffer));
+}
+function finish(stopped,dur){
+  running=false;$('start').disabled=false;$('stop').style.display='none';
+  setProg((stopped?'Đã dừng. ':'Nghe xong! ')+lines.length+' câu · cuộc gọi dài '+fmt(dur),1);$('ptime').textContent='';
+  $('start').textContent='Nghe lại từ đầu';
+  quickSummary(dur);$('sumBtn').disabled=!lines.length;
+}
+
+/* ---------- Phần 1: lời thoại ---------- */
+const spName=s=>s==='A'?'Bên A':s==='B'?'Bên B':'';
+function renderLines(){
+  const box=$('lines');$('find').style.display=lines.length?'block':'none';
+  if(!lines.length){box.innerHTML=running?'<div class="empty">Đang nghe…</div>':box.innerHTML;return;}
+  const q=$('find').value.trim().toLowerCase();
+  box.innerHTML=lines.map((l,i)=>{
+    let tx=esc(l.tx);
+    if(q){const re=new RegExp('('+q.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+')','gi');if(!re.test(l.tx))return '';tx=tx.replace(re,'<mark>$1</mark>');}
+    return '<div class="ln" data-i="'+i+'"><button data-t="'+l.t+'" title="Nghe từ đây">'+fmt(l.t)+'</button><div>'+(l.sp?'<span class="sp '+(l.sp==='B'?'b':'')+'">'+spName(l.sp)+'</span>':'')+'<span class="tx" contenteditable="'+(q?'false':'true')+'" spellcheck="false">'+tx+'</span></div></div>';
+  }).join('')||'<div class="empty">Không thấy chữ “'+esc(q)+'”.</div>';
+}
+$('lines').onclick=e=>{const b=e.target.closest('button[data-t]');if(b)seek(+b.dataset.t);};
+$('lines').addEventListener('input',e=>{const r=e.target.closest('.ln');if(r){lines[+r.dataset.i].tx=e.target.textContent;}});
+$('lines').addEventListener('focusout',e=>{if(e.target.classList&&e.target.classList.contains('tx')&&!running)quickSummary();});
+$('find').oninput=renderLines;
+function seek(t){const a=$('audio');a.currentTime=Math.max(0,t-0.3);a.play().catch(()=>{});}
+$('rate').onchange=e=>{$('audio').playbackRate=+e.target.value;};
+$('audio').ontimeupdate=()=>{const t=$('audio').currentTime;let k=-1;for(let i=0;i<lines.length;i++){if(lines[i].t<=t+0.2)k=i;}
+  document.querySelectorAll('.ln.now').forEach(x=>x.classList.remove('now'));const r=document.querySelector('.ln[data-i="'+k+'"]');if(r)r.classList.add('now');};
+function transcriptText(){return lines.map(l=>'['+fmt(l.t)+'] '+(l.sp?spName(l.sp)+': ':'')+l.tx).join('\n');}
+$('cpT').onclick=()=>copy(out(transcriptText()));
+$('dlT').onclick=()=>{if(!lines.length)return toast('Chưa có lời thoại');
+  const txt='LỜI THOẠI CUỘC GỌI – '+srcName+'\n\n'+out(transcriptText())+'\n\n---\nTÓM TẮT\n'+out(summaryText());
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+txt],{type:'text/plain;charset=utf-8'}));
+  a.download=(srcName.replace(/\.[^.]+$/,'')||'cuoc-goi')+'-ghi-chu.txt';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);};
+async function copy(s){if(!s.trim())return toast('Chưa có nội dung');try{await navigator.clipboard.writeText(s);toast('Đã sao chép');}catch(e){toast('Không sao chép được, hãy bôi đen rồi Ctrl+C');}}
+
+/* ---------- Phần 2: tóm tắt nhanh (không cần tải gì) ---------- */
+const TOPICS=[
+  ['Hỗ trợ đặt món',/đặt (món|hàng|đơn|nước|ly)|lên đơn|order|muốn đặt|đặt giúp/i],
+  ['Giao hàng trễ',/trễ|lâu quá|chưa (tới|đến|nhận|giao|thấy)|đợi (lâu|mãi)|chờ (lâu|mãi)|giao chậm|chậm quá/i],
+  ['Sai món / thiếu món',/sai (món|đơn|ly|size)|nhầm|thiếu|lộn (món|ly|đơn)|không đúng (món|đơn)|giao (sai|thiếu)/i],
+  ['Dị vật trong đồ uống',/dị vật|sợi tóc|có tóc|côn trùng|con kiến|con gián|con ruồi|con muỗi|mảnh (nhựa|vụn|ly)|vật lạ|cọng/i],
+  ['Chất lượng đồ uống',/nhạt|ngọt quá|đắng|bị chua|bị hư|bị đổ|đổ hết|bị bể|bị tràn|bị chảy|mùi lạ|đau bụng/i],
+  ['Thanh toán / hoàn tiền',/hoàn tiền|hoàn lại|chuyển khoản|thanh toán|trừ tiền|bị trừ|voucher|mã giảm|khuyến mãi/i],
+  ['Thái độ phục vụ',/thái độ|bất lịch sự|khó chịu|cáu|shipper/i],
+];
+const CHANNELS=[['App Phê La',/app phê la|ứng dụng phê la|app bên (em|mình)/i],['GrabFood',/grab/i],['ShopeeFood',/shopee/i],['Be',/\bbe ?food\b|app be\b/i],['Tại cửa hàng',/tại (quán|cửa hàng|tiệm)|ra quán|ở quán/i],['Fanpage / tin nhắn',/fanpage|facebook|messenger|nhắn tin/i],['Gọi tổng đài',/tổng đài|hotline/i]];
+const PROMISE=/(sẽ|xin phép|cam kết|liên hệ lại|gọi lại|gửi lại|làm lại|hoàn tiền|hoàn lại|bù|đổi lại|kiểm tra lại|báo lại|phản hồi lại)/i;
+const TIME=/\b(\d{1,2}\s?(giờ|h|g)(\s?\d{1,2})?(\s?phút)?|sáng nay|trưa nay|chiều nay|tối nay|tối qua|hôm qua|hôm nay|ngày mai|hôm kia)\b/gi;
+const CODE=/\b(?:mã đơn|đơn số|mã)\s*:?\s*([A-Z0-9-]{4,})\b|\b([A-Z]{1,4}-?\d{5,})\b/gi;
+const PHONE=/(?:\+?84|0)(?:[\s.-]?\d){8,9}/g;
+let quick={};
+function quickSummary(dur){
+  if(dur!=null)quick.dur=dur;
+  if(!lines.length){$('quick').innerHTML='<div class="empty">Không nghe được lời nào. Thử mức “Chuẩn/Kỹ nhất” hoặc kiểm tra file có tiếng không.</div>';return;}
+  const all=lines.map(l=>l.tx).join(' ');
+  const topics=TOPICS.filter(t=>t[1].test(all)).map(t=>t[0]);
+  const chans=CHANNELS.filter(c=>c[1].test(all)).map(c=>c[0]);
+  const times=[...new Set((all.match(TIME)||[]).map(s=>s.toLowerCase()))].slice(0,6);
+  const codes=[...new Set([...all.matchAll(CODE)].map(m=>m[1]||m[2]))].slice(0,5);
+  const phones=[...new Set((all.match(PHONE)||[]).map(s=>s.replace(/\D/g,'')))];
+  const key=lines.filter(l=>TOPICS.some(t=>t[1].test(l.tx))).slice(0,6);
+  const prom=lines.filter(l=>PROMISE.test(l.tx)).slice(-5);
+  quick={dur:quick.dur,topics,chans,times,codes,phones,key,prom};
+  const li=a=>a.length?'<ol class="q">'+a.map(l=>'<li><a data-t="'+l.t+'">'+fmt(l.t)+'</a>'+(l.sp?'<span class="sp">'+spName(l.sp)+'</span>':'')+esc(l.tx)+'</li>').join('')+'</ol>':'<p class="small" style="margin:0">Không thấy.</p>';
+  $('quick').innerHTML=
+   '<div class="card"><h3>Phiếu nhanh</h3><dl>'+
+   '<dt>Loại yêu cầu</dt><dd><div class="tags">'+(topics.length?topics.map(t=>'<span class="tag '+(/Dị vật|trễ|Sai/.test(t)?'r':'')+'">'+esc(t)+'</span>').join(''):'<span class="small">Chưa rõ – xem lời thoại</span>')+'</div></dd>'+
+   '<dt>Kênh mua</dt><dd>'+esc(chans.join(', ')||'Không nhắc đến')+'</dd>'+
+   '<dt>Mốc thời gian</dt><dd>'+esc(times.join(', ')||'Không nhắc đến')+'</dd>'+
+   '<dt>Mã đơn</dt><dd>'+esc(codes.join(', ')||'Không nghe thấy')+'</dd>'+
+   '<dt>Số điện thoại</dt><dd>'+(phones.length?esc(phones.map(maskPhone).join(', '))+' <span class="small">(đã che)</span>':'Không nghe thấy')+'</dd>'+
+   '<dt>Độ dài cuộc gọi</dt><dd>'+(quick.dur?fmt(quick.dur):'–')+' · '+lines.length+' câu</dd></dl></div>'+
+   '<div class="card"><h3>Câu nói về vấn đề</h3>'+li(key)+'</div>'+
+   '<div class="card"><h3>Hướng xử lý / hẹn làm tiếp</h3>'+li(prom)+'</div>';
+}
+$('quick').onclick=e=>{const a=e.target.closest('a[data-t]');if(a)seek(+a.dataset.t);};
+function summaryText(){
+  const q=quick;if(!q.topics)return $('ai').value;
+  const l=a=>a.length?a.map(x=>'  - ['+fmt(x.t)+'] '+x.tx).join('\n'):'  - Không thấy';
+  let s='Loại yêu cầu: '+(q.topics.join(', ')||'Chưa rõ')+'\nKênh mua: '+(q.chans.join(', ')||'Không nhắc đến')+'\nMốc thời gian: '+(q.times.join(', ')||'Không nhắc đến')+'\nMã đơn: '+(q.codes.join(', ')||'Không nghe thấy')+'\nĐộ dài cuộc gọi: '+(q.dur?fmt(q.dur):'–')+'\nCâu nói về vấn đề:\n'+l(q.key)+'\nHướng xử lý / hẹn làm tiếp:\n'+l(q.prom);
+  if($('ai').value.trim())s='TÓM TẮT AI:\n'+$('ai').value.trim()+'\n\nPHIẾU NHANH:\n'+s;
+  return s;
+}
+$('cpS').onclick=()=>copy(out(summaryText()));
+
+/* ---------- Phần 2: tóm tắt bằng AI chạy trên máy ---------- */
+let engine=null,engineId='';
+const SYS='Bạn là trợ lý của đội Chăm sóc khách hàng một chuỗi đồ uống (trà, cà phê). Khách hàng được gọi là "Đồng Chill". Bạn đọc lời thoại cuộc gọi do máy tự nghe (có thể sai chính tả, sai tên món) và viết tóm tắt bằng tiếng Việt, ngắn gọn, chỉ dựa vào lời thoại, tuyệt đối không bịa. Mục nào không có thông tin thì ghi "Không nhắc đến".';
+const FORM='Viết đúng mẫu sau:\n- Lý do Đồng Chill liên hệ:\n- Thông tin đơn hàng (món, số lượng, cửa hàng, kênh đặt, thời gian):\n- Vấn đề / khiếu nại cụ thể:\n- Hướng xử lý đã thống nhất:\n- Việc cần làm tiếp (ai – làm gì – khi nào):\n- Thái độ của Đồng Chill (bình thường / không hài lòng / rất bức xúc):';
+$('sumBtn').onclick=async()=>{
+  if(!lines.length)return;
+  const g=await gpu();
+  if(!g.ok){$('sumMsg').innerHTML='<span class="err">Máy/trình duyệt này chưa chạy được AI tóm tắt (cần Chrome hoặc Edge bản mới, máy có card đồ hoạ). Dùng “Phiếu nhanh” ở trên nhé.</span>';return;}
+  const id=$('llm').value+'-'+(g.f16?'q4f16_1':'q4f32_1')+'-MLC';
+  $('sumBtn').disabled=true;$('ai').value='';
+  try{
+    if(engineId!==id){
+      $('sumMsg').textContent='Đang tải bộ AI (chỉ lần đầu)…';
+      const webllm=await import('https://cdn.jsdelivr.net/npm/@mlc-ai/web-llm@0.2.89/+esm');
+      if(engine){try{await engine.unload();}catch(e){}}
+      engine=await webllm.CreateMLCEngine(id,{initProgressCallback:r=>{$('sumMsg').textContent='Đang tải bộ AI: '+Math.round((r.progress||0)*100)+'%';}});
+      engineId=id;
+    }
+    const text=lines.map(l=>(l.sp?spName(l.sp)+': ':'')+l.tx).join('\n');
+    const ask=async(content,max,show)=>{
+      const st=await engine.chat.completions.create({messages:[{role:'system',content:SYS},{role:'user',content}],temperature:0.2,max_tokens:max,stream:true});
+      let s='';for await(const c of st){s+=c.choices[0]?.delta?.content||'';if(show)$('ai').value=s;}return s.trim();
+    };
+    let body=text;
+    if(text.length>5000){ // cuộc gọi dài: tóm từng đoạn rồi gộp
+      const parts=[];for(let i=0;i<text.length;i+=4500)parts.push(text.slice(i,i+4500));
+      const notes=[];
+      for(let i=0;i<parts.length;i++){$('sumMsg').textContent='Đang đọc đoạn '+(i+1)+'/'+parts.length+'…';notes.push(await ask('Ghi lại các ý chính (gạch đầu dòng, giữ nguyên tên món, số lượng, thời gian, mã đơn, lời hứa xử lý) của đoạn lời thoại sau:\n\n'+parts[i],350,false));}
+      body='(Ghi chú các đoạn của cuộc gọi)\n'+notes.join('\n');
+    }
+    $('sumMsg').textContent='Đang viết tóm tắt…';
+    await ask(FORM+'\n\nLời thoại cuộc gọi:\n"""\n'+body+'\n"""',700,true);
+    $('sumMsg').textContent='Xong. Kiểm tra lại với lời thoại trước khi dùng.';
+  }catch(e){$('sumMsg').innerHTML='<span class="err">Không chạy được AI tóm tắt: '+esc(e.message||e)+'. Thử chọn bộ “Nhẹ”, hoặc dùng Phiếu nhanh.</span>';}
+  $('sumBtn').disabled=false;
+};
+
+window.addEventListener('beforeunload',e=>{if(lines.length){e.preventDefault();e.returnValue='';}});
+}
+</script>
+</body>
+</html>
