@@ -116,12 +116,11 @@ footer ul{margin:6px 0 0;padding-left:20px}
       <div class="row">
         <div><label class="t" for="level">Mức nghe</label>
           <select id="level">
-            <option value="base">Nhanh · tải ~75 MB</option>
-            <option value="small" selected>Chuẩn · tải ~250–400 MB</option>
-            <option value="turbo">Kỹ nhất · tải ~550 MB</option>
+            <option value="base">Nhanh · tải ~100–200 MB</option>
+            <option value="small" selected>Chuẩn – nên dùng · tải ~250–450 MB</option>
           </select></div>
         <div><label class="t" for="lang">Ngôn ngữ</label>
-          <select id="lang"><option value="vietnamese" selected>Tiếng Việt</option><option value="english">Tiếng Anh</option><option value="">Tự nhận biết</option></select></div>
+          <select id="lang"><option value="vietnamese" selected>Tiếng Việt</option></select></div>
       </div>
       <button class="go" id="start" disabled>Bắt đầu nghe</button>
     </div>
@@ -172,6 +171,7 @@ footer ul{margin:6px 0 0;padding-left:20px}
 <footer class="band"><div class="wrap">
   <b>Mẹo dùng</b>
   <ul>
+    <li>Bộ nghe PhoWhisper của VinAI, học riêng tiếng Việt 3 miền. Ghi âm càng rõ (ít ồn, không nói chồng) thì càng chuẩn.</li>
     <li>Ghi âm 2 kênh (tổng đài tách tiếng nhân viên và khách) sẽ được tự tách thành “Bên A / Bên B”.</li>
     <li>Máy nghe có thể sai tên món, số điện thoại, mã đơn — luôn bấm mốc giờ nghe lại trước khi chốt thông tin.</li>
     <li>Đóng trang là mọi lời thoại biến mất. Nhớ sao chép/tải về trước khi đóng.</li>
@@ -182,24 +182,57 @@ footer ul{margin:6px 0 0;padding-left:20px}
 <script type="text/plain" id="workerSrc">
 import { pipeline, env } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1';
 env.allowLocalModels = false;
+// Lưu bộ nghe vào kho file riêng của trình duyệt (chịu được file lớn) để chỉ tải 1 lần
+const cacheReady = (async () => { try {
+  const root = await navigator.storage.getDirectory();
+  const dir = await root.getDirectoryHandle('bo-nghe', { create: true });
+  const k = r => (typeof r === 'string' ? r : r.url).replace(/^https?:\/\//, '').replace(/[^\w.-]+/g, '_').slice(-200);
+  env.useBrowserCache = false; env.useCustomCache = true;
+  env.customCache = {
+    async match(r) { try { const f = await (await dir.getFileHandle(k(r))).getFile(); return f.size ? new Response(f, { headers: { 'content-length': String(f.size) } }) : undefined; } catch (e) { return undefined; } },
+    async put(r, res) { try { const w = await (await dir.getFileHandle(k(r), { create: true })).createWritable(); await w.write(await res.arrayBuffer()); await w.close(); } catch (e) {} }
+  };
+} catch (e) {} })();
 let asr = null, key = '', stopFlag = false;
 const SR = 16000;
 const BAD = [/subscribe/i,/ghiền mì gõ/i,/đăng ký kênh/i,/theo dõi và đăng ký/i,/cảm ơn các bạn đã (theo dõi|xem)/i,/hẹn gặp lại các bạn/i,/la la school/i,/like.{0,10}share/i,/^[\s.…,!?♪-]*$/];
 function rms(a){let s=0;for(let i=0;i<a.length;i+=4)s+=a[i]*a[i];return Math.sqrt(s/Math.max(1,a.length/4));}
-function cuts(a){const out=[0],F=SR/10;let st=0;while(a.length-st>30*SR){let best=st+28*SR,bv=1e9;for(let p=st+20*SR;p+F<=st+29.5*SR;p+=F){const v=rms(a.subarray(p,p+F));if(v<bv){bv=v;best=p+F/2;}}out.push(Math.round(best));st=Math.round(best);}out.push(a.length);return out;}
+// Cắt ghi âm thành từng câu ở chỗ người nói ngừng (mỗi câu = 1 dòng có mốc giờ)
+function segs(a){
+  const F=SR/20,n=Math.floor(a.length/F),e=new Float32Array(n);
+  for(let i=0;i<n;i++)e[i]=rms(a.subarray(i*F,(i+1)*F));
+  const so=Array.from(e).sort((p,q)=>p-q),thr=Math.max((so[Math.floor(n*0.15)]||0)*3,0.015);
+  const raw=[];let s=-1,quiet=0;
+  for(let i=0;i<n;i++){if(e[i]>thr){if(s<0)s=i;quiet=0;}else if(s>=0&&++quiet>=8){raw.push([s,i-quiet+1]);s=-1;quiet=0;}}
+  if(s>=0)raw.push([s,n]);
+  const out=[];
+  for(const r of raw){const last=out[out.length-1];
+    const gap=last?r[0]-last[1]:1e9;
+    if(last&&((gap<20&&(r[1]-last[0])<300)||(gap<30&&(last[1]-last[0])<40)))last[1]=r[1];else out.push([r[0],r[1]]);}
+  const fin=[];
+  for(const[x,y]of out){let st=x;while(y-st>500){let b=st+400,bv=1e9;for(let k=st+240;k<st+500;k++)if(e[k]<bv){bv=e[k];b=k;}fin.push([st,b]);st=b;}if(y-st>=6)fin.push([st,y]);}
+  return fin.map(([x,y])=>[Math.max(0,(x-4)*F),Math.min(a.length,(y+4)*F)]);
+}
 function clean(t){t=t.replace(/\s+/g,' ').trim();if(BAD.some(r=>r.test(t)))return '';
   // gộp câu bị lặp đi lặp lại (lỗi hay gặp của máy nghe)
   t=t.replace(/(.{4,40}?)(?:\s*\1){2,}/g,'$1');
   // sửa các từ riêng hay bị nghe sai
-  t=t.replace(/(?<!\p{L})(phê ?la|phela|phe ?la|fê ?la|phê lá)(?!\p{L})/giu,'Phê La').replace(/(?<!\p{L})đồng (chill|chiu|chiêu|chi)( hiệu)?(?!\p{L})/giu,'Đồng Chill').replace(/(?<!\p{L})o ?long(?!\p{L})/giu,'ô long');
+  t=t.replace(/(?<!\p{L})(phê ?la|phela|phe ?la|fê ?la|phê lá|pê ?la|pê lá|bê la)(?!\p{L})/giu,'Phê La').replace(/(?<!\p{L})đồng (chill|chiu|chiêu|chi|chì|chí)( hiệu| hựu| hữu)?(?!\p{L})/giu,'Đồng Chill').replace(/(?<!\p{L})(o|ô|ố) ?(long|lông)(?!\p{L})/giu,'ô long');
+  // dãy số đọc bằng chữ (từ 3 số trở lên) → chữ số, để thấy mã đơn / số điện thoại
+  const D={'không':'0','một':'1','mốt':'1','hai':'2','ba':'3','bốn':'4','tư':'4','năm':'5','lăm':'5','sáu':'6','bảy':'7','bẩy':'7','tám':'8','chín':'9','linh':'0','lẻ':'0'};
+  t=t.replace(/(?<!\p{L})((?:không|một|mốt|hai|ba|bốn|tư|năm|lăm|sáu|bảy|bẩy|tám|chín|linh|lẻ)(?:[ ,]+(?:không|một|mốt|hai|ba|bốn|tư|năm|lăm|sáu|bảy|bẩy|tám|chín|linh|lẻ)){2,})(?!\p{L})/giu,m=>m.toLowerCase().split(/[ ,]+/).map(w=>D[w]).join(''));
+  if(t)t=t[0].toUpperCase()+t.slice(1);
   return t;}
+// máy nghe hỏng thường ra toàn ký tự lặp như "!!!!" → coi là lỗi
+function junk(t){const s=t.replace(/\s/g,'');return s.length>8&&(/^(.)\1+$/.test(s)||(s.match(/[!?.,…]/g)||[]).length/s.length>0.6);}
 self.onmessage = async (e) => {
   const d = e.data;
   if (d.type === 'stop') { stopFlag = true; return; }
   if (d.type !== 'run') return;
   stopFlag = false;
   try {
-    const k = d.model + d.device + JSON.stringify(d.dtype);
+    await cacheReady;
+    const k = d.model + JSON.stringify(d.device) + JSON.stringify(d.dtype);
     if (key !== k) {
       asr = null;
       asr = await pipeline('automatic-speech-recognition', d.model, { device: d.device, dtype: d.dtype,
@@ -207,21 +240,18 @@ self.onmessage = async (e) => {
       key = k;
     }
     self.postMessage({ type: 'ready' });
-    const plan = d.tracks.map(t => ({ sp: t.sp, a: t.audio, c: cuts(t.audio) }));
-    const total = plan.reduce((s, t) => s + t.c.length - 1, 0); let done = 0;
+    const plan = d.tracks.map(t => ({ sp: t.sp, a: t.audio, c: segs(t.audio) }));
+    const total = plan.reduce((s, t) => s + t.c.length, 0); let done = 0;
     for (const t of plan) {
-      for (let i = 0; i < t.c.length - 1; i++) {
+      for (const [x, y] of t.c) {
         if (stopFlag) { self.postMessage({ type: 'stopped' }); return; }
-        const seg = t.a.subarray(t.c[i], t.c[i + 1]), off = t.c[i] / SR;
-        if (seg.length > SR / 2 && rms(seg) > 0.004) {
-          const opt = { task: 'transcribe', return_timestamps: true };
-          if (d.lang) opt.language = d.lang;
-          const out = await asr(seg, opt);
-          const ch = out.chunks && out.chunks.length ? out.chunks : [{ timestamp: [0, seg.length / SR], text: out.text }];
-          const lines = [];
-          for (const c of ch) { const tx = clean(c.text || ''); if (tx) lines.push({ t: off + (c.timestamp[0] || 0), sp: t.sp, tx }); }
-          if (lines.length) self.postMessage({ type: 'lines', lines });
-        }
+        const seg = t.a.slice(x, y);
+        const opt = { task: 'transcribe' };
+        if (d.lang) opt.language = d.lang;
+        const out = await asr(seg, opt);
+        if (junk(out.text || '')) throw new Error('JUNK');
+        const tx = clean(out.text || '');
+        if (tx) self.postMessage({ type: 'lines', lines: [{ t: x / SR, sp: t.sp, tx }] });
         done++; self.postMessage({ type: 'prog', done, total });
       }
     }
@@ -280,20 +310,29 @@ $('openUrl').onclick=async()=>{
 $('url').onkeydown=e=>{if(e.key==='Enter')$('openUrl').click();};
 
 /* ---------- Giải mã âm thanh ---------- */
+// Làm sạch tiếng điện thoại: lọc tiếng ù trầm (<100Hz) rồi kéo âm lượng lên mức chuẩn
+function tidy(x){
+  const a=1/(1+2*Math.PI*100/SR);let py=0,px=0;
+  for(let i=0;i<x.length;i++){const v=x[i];py=a*(py+v-px);px=v;x[i]=py;}
+  const st=Math.max(1,Math.floor(x.length/20000)),s=[];for(let i=0;i<x.length;i+=st)s.push(Math.abs(x[i]));
+  s.sort((p,q)=>p-q);const pk=s[Math.floor(s.length*0.995)]||0;
+  if(pk>1e-4){const g=Math.min(0.6/pk,30);for(let i=0;i<x.length;i++){const v=x[i]*g;x[i]=v>1?1:v<-1?-1:v;}}
+  return x;
+}
 async function decode(blob){
   const Ctx=window.AudioContext||window.webkitAudioContext;
   const ctx=new Ctx({sampleRate:SR});
   try{
     const ab=await ctx.decodeAudioData(await blob.arrayBuffer());
     const n=ab.numberOfChannels,L=ab.getChannelData(0);
-    if(n<2)return{tracks:[{sp:'',audio:new Float32Array(L)}],dur:ab.duration};
+    if(n<2)return{tracks:[{sp:'',audio:tidy(new Float32Array(L))}],dur:ab.duration};
     const R=ab.getChannelData(1);
     // Hai kênh khác hẳn nhau → mỗi kênh là 1 người nói
     let sl=0,sr=0,slr=0;for(let i=0;i<L.length;i+=8){sl+=L[i]*L[i];sr+=R[i]*R[i];slr+=L[i]*R[i];}
     const corr=slr/Math.sqrt(sl*sr+1e-12);
-    if(corr<0.5&&sl>1e-3&&sr>1e-3)return{tracks:[{sp:'A',audio:new Float32Array(L)},{sp:'B',audio:new Float32Array(R)}],dur:ab.duration};
+    if(corr<0.5&&sl>1e-3&&sr>1e-3)return{tracks:[{sp:'A',audio:tidy(new Float32Array(L))},{sp:'B',audio:tidy(new Float32Array(R))}],dur:ab.duration};
     const m=new Float32Array(L.length);for(let i=0;i<L.length;i++)m[i]=(L[i]+R[i])/2;
-    return{tracks:[{sp:'',audio:m}],dur:ab.duration};
+    return{tracks:[{sp:'',audio:tidy(m)}],dur:ab.duration};
   }finally{ctx.close();}
 }
 
@@ -305,15 +344,16 @@ async function gpu(){
   try{if(navigator.gpu){const a=await navigator.gpu.requestAdapter();if(a){gpuInfo={ok:true,f16:a.features.has('shader-f16')};}}}catch(e){}
   return gpuInfo;
 }
+// Bộ nghe PhoWhisper của VinAI: học riêng tiếng Việt, đủ giọng 3 miền
 async function config(level,forceCpu){
   const g=await gpu(),useGpu=g.ok&&!forceCpu;
-  if(level==='turbo'){
-    if(!useGpu)return null;
-    const q=g.f16?'q4f16':'q4';
-    return{model:'onnx-community/whisper-large-v3-turbo',device:'webgpu',dtype:{encoder_model:q,decoder_model_merged:q}};
+  if(level==='base'){
+    const model='onnx-community/PhoWhisper-base-ONNX';
+    if(useGpu)return{model,device:'webgpu',dtype:{encoder_model:'fp32',decoder_model_merged:'q4'}};
+    return{model,device:'wasm',dtype:'q8'};
   }
-  const model='onnx-community/whisper-'+level;
-  if(useGpu)return{model,device:'webgpu',dtype:{encoder_model:g.f16?'fp16':'fp32',decoder_model_merged:'q4'}};
+  const model='huuquyet/PhoWhisper-small';
+  if(useGpu)return{model,device:{encoder_model:'webgpu',decoder_model_merged:'wasm'},dtype:{encoder_model:'fp32',decoder_model_merged:'q8'}};
   return{model,device:'wasm',dtype:'q8'};
 }
 
@@ -329,6 +369,7 @@ $('stop').onclick=()=>{if(worker&&running){worker.postMessage({type:'stop'});set
 
 async function run(forceCpu){
   if(!src||running)return;
+  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist();}catch(e){}
   running=true;$('start').disabled=true;$('sumBtn').disabled=true;$('stop').style.display='';
   lines=[];renderLines();$('quick').innerHTML='<div class="empty">Đang nghe… tóm tắt sẽ hiện khi xong.</div>';$('ai').value='';
   setProg('Đang đọc file ghi âm…',0);$('ptime').textContent='';
@@ -337,8 +378,7 @@ async function run(forceCpu){
   dual=dec.tracks.length>1;
   const level=$('level').value;
   const cfg=await config(level,forceCpu);
-  if(!cfg){running=false;$('start').disabled=false;showErr('Máy này chưa chạy được mức “Kỹ nhất” (cần Chrome/Edge bản mới có tăng tốc đồ hoạ). Chọn mức “Chuẩn” rồi bấm lại.');return;}
-  $('pnote').textContent=(dual?'Phát hiện ghi âm 2 kênh → tách Bên A / Bên B. ':'')+'Lần đầu dùng máy sẽ tải bộ nghe về (chỉ tải 1 lần). '+(cfg.device==='webgpu'?'Đang dùng card đồ hoạ để nghe nhanh hơn.':'Máy không có tăng tốc đồ hoạ nên nghe hơi chậm, cứ để trang mở.');
+  $('pnote').textContent=(dual?'Phát hiện ghi âm 2 kênh → tách Bên A / Bên B. ':'')+'Lần đầu dùng máy sẽ tải bộ nghe về (chỉ tải 1 lần). '+(JSON.stringify(cfg.device).includes('webgpu')?'Thời gian nghe ≈ độ dài cuộc gọi, cứ để trang mở và làm việc khác.':'Máy không có tăng tốc đồ hoạ nên nghe chậm (≈ 2–3 lần độ dài cuộc gọi), cứ để trang mở.');
   for(const k in files)delete files[k];
   t0=0;const w=getWorker();
   w.onmessage=e=>{
@@ -356,7 +396,7 @@ async function run(forceCpu){
       $('ptime').textContent=f>0.02&&f<1?'còn khoảng '+fmt(el/f*(1-f)):'';}
     else if(d.type==='done'||d.type==='stopped'){finish(d.type==='stopped',dec.dur);}
     else if(d.type==='error'){
-      if(d.device==='webgpu'&&level!=='turbo'){setProg('Card đồ hoạ không chạy được, chuyển sang cách thường…');running=false;run(true);return;}
+      if(JSON.stringify(d.device).includes('webgpu')){setProg('Card đồ hoạ không chạy được, chuyển sang cách thường…');running=false;run(true);return;}
       running=false;$('start').disabled=false;
       showErr('Có lỗi khi nghe: '+d.msg+'. Kiểm tra mạng (lần đầu cần tải bộ nghe) rồi bấm lại, hoặc chọn mức “Nhanh”.');
     }
@@ -410,18 +450,18 @@ const TOPICS=[
 ];
 const CHANNELS=[['App Phê La',/app phê la|ứng dụng phê la|app bên (em|mình)/i],['GrabFood',/grab/i],['ShopeeFood',/shopee/i],['Be',/\bbe ?food\b|app be\b/i],['Tại cửa hàng',/tại (quán|cửa hàng|tiệm)|ra quán|ở quán/i],['Fanpage / tin nhắn',/fanpage|facebook|messenger|nhắn tin/i],['Gọi tổng đài',/tổng đài|hotline/i]];
 const PROMISE=/(sẽ|xin phép|cam kết|liên hệ lại|gọi lại|gửi lại|làm lại|hoàn tiền|hoàn lại|bù|đổi lại|kiểm tra lại|báo lại|phản hồi lại)/i;
-const TIME=/\b(\d{1,2}\s?(giờ|h|g)(\s?\d{1,2})?(\s?phút)?|sáng nay|trưa nay|chiều nay|tối nay|tối qua|hôm qua|hôm nay|ngày mai|hôm kia)\b/gi;
-const CODE=/\b(?:mã đơn|đơn số|mã)\s*:?\s*([A-Z0-9-]{4,})\b|\b([A-Z]{1,4}-?\d{5,})\b/gi;
+const TIME=/(?<!\p{L})((?:\d{1,2}|mười một|mười hai|mười|một|hai|ba|bốn|năm|sáu|bảy|tám|chín)\s?(?:giờ|h|g)(?:\s?(?:rưỡi|kém \S+|\d{1,2}|\S+ phút))?|sáng nay|trưa nay|chiều nay|tối nay|tối qua|hôm qua|hôm nay|ngày mai|hôm kia)(?!\p{L})/giu;
+const CODE=/(?:[Mm]ã đơn|[Đđ]ơn số|[Mm]ã)[^0-9A-Z]{0,20}?([A-Z]{0,4}[ -]?\d[\d -]{2,}\d)|\b([A-Z]{1,4}-?\d{5,})\b/g;
 const PHONE=/(?:\+?84|0)(?:[\s.-]?\d){8,9}/g;
 let quick={};
 function quickSummary(dur){
   if(dur!=null)quick.dur=dur;
-  if(!lines.length){$('quick').innerHTML='<div class="empty">Không nghe được lời nào. Thử mức “Chuẩn/Kỹ nhất” hoặc kiểm tra file có tiếng không.</div>';return;}
+  if(!lines.length){$('quick').innerHTML='<div class="empty">Không nghe được lời nào. Thử mức “Chuẩn” hoặc kiểm tra file có tiếng không.</div>';return;}
   const all=lines.map(l=>l.tx).join(' ');
   const topics=TOPICS.filter(t=>t[1].test(all)).map(t=>t[0]);
   const chans=CHANNELS.filter(c=>c[1].test(all)).map(c=>c[0]);
   const times=[...new Set((all.match(TIME)||[]).map(s=>s.toLowerCase()))].slice(0,6);
-  const codes=[...new Set([...all.matchAll(CODE)].map(m=>m[1]||m[2]))].slice(0,5);
+  const codes=[...new Set([...all.matchAll(CODE)].map(m=>(m[1]||m[2]).replace(/\s+/g,'')))].filter(c=>!/^(?:\+?84|0)\d{9}$/.test(c)).slice(0,5);
   const phones=[...new Set((all.match(PHONE)||[]).map(s=>s.replace(/\D/g,'')))];
   const key=lines.filter(l=>TOPICS.some(t=>t[1].test(l.tx))).slice(0,6);
   const prom=lines.filter(l=>PROMISE.test(l.tx)).slice(-5);
