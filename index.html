@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Nghe lại cuộc gọi</title>
+<title>nghe - lại - cuộc - gọi</title>
 <meta name="description" content="Công cụ cho đội Chăm sóc khách hàng: thả file ghi âm hoặc dán link, máy tự nghe và ghi lại lời thoại có mốc thời gian, sau đó tóm tắt cuộc gọi. Mọi xử lý chạy ngay trên trình duyệt, không gửi ghi âm đi đâu.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -94,7 +94,7 @@ footer ul{margin:6px 0 0;padding-left:20px}
 </head>
 <body>
 <header class="band"><div class="wrap">
-  <h1>Nghe lại cuộc gọi</h1>
+  <h1>nghe - lại - cuộc - gọi</h1>
   <p>Thả file ghi âm hoặc dán link. Máy tự nghe, ghi lại lời thoại kèm mốc thời gian (Phần 1), rồi tóm tắt cuộc gọi (Phần 2).</p>
   <div class="pill"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Ghi âm được xử lý ngay trên máy này, không gửi lên máy chủ nào</div>
 </div></header>
@@ -319,7 +319,7 @@ async function config(level,forceCpu){
 
 /* ---------- Chạy nghe ---------- */
 function setProg(msg,frac){$('prog').style.display='block';$('pmsg').textContent=msg;if(frac!=null)$('pbar').style.width=Math.round(frac*100)+'%';}
-function showErr(m){$('prog').style.display='block';$('pmsg').innerHTML='<span class="err">'+esc(m)+'</span>';$('pbar').style.width='0';$('ptime').textContent='';}
+function showErr(m){$('prog').style.display='block';$('pmsg').innerHTML='<span class="err">'+esc(m)+'</span>';$('pbar').style.width='0';$('stop').style.display='none';$('ptime').textContent='';}
 function getWorker(){
   if(!worker){const b=new Blob([$('workerSrc').textContent],{type:'text/javascript'});worker=new Worker(URL.createObjectURL(b),{type:'module'});}
   return worker;
